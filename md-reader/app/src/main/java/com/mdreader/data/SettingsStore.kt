@@ -17,6 +17,8 @@ data class ReaderPrefs(
     val speed: Float = 1f,
     val pitch: Float = 1f,
     val voiceName: String? = null,
+    /** TTS engine package; null follows the phone's default engine. */
+    val enginePackage: String? = null,
     val fontSize: Float = 18f,
 )
 
@@ -29,6 +31,7 @@ class SettingsStore(private val context: Context) {
         val SPEED = floatPreferencesKey("speed")
         val PITCH = floatPreferencesKey("pitch")
         val VOICE = stringPreferencesKey("voice")
+        val ENGINE = stringPreferencesKey("engine")
         val FONT_SIZE = floatPreferencesKey("font_size")
         val RECENT = stringPreferencesKey("recent")
         fun position(key: String) = intPreferencesKey("pos_" + key.hashCode())
@@ -44,6 +47,7 @@ class SettingsStore(private val context: Context) {
             speed = p[Keys.SPEED] ?: 1f,
             pitch = p[Keys.PITCH] ?: 1f,
             voiceName = p[Keys.VOICE],
+            enginePackage = p[Keys.ENGINE],
             fontSize = p[Keys.FONT_SIZE] ?: 18f,
         )
     }
@@ -59,6 +63,13 @@ class SettingsStore(private val context: Context) {
     suspend fun setVoice(name: String?) = context.dataStore.edit { p ->
         p.remove(Keys.VOICE)
         if (name != null) p[Keys.VOICE] = name
+    }
+
+    /** Voices belong to one engine, so picking another engine also goes back to its default voice. */
+    suspend fun setEngine(packageName: String?) = context.dataStore.edit { p ->
+        p.remove(Keys.ENGINE)
+        p.remove(Keys.VOICE)
+        if (packageName != null) p[Keys.ENGINE] = packageName
     }
 
     suspend fun position(documentKey: String): Int =

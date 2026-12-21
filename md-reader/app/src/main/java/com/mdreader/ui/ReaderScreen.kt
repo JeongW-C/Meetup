@@ -262,6 +262,7 @@ fun ReaderScreen(
                 onPitch = vm::setPitch,
                 onFontSize = vm::setFontSize,
                 onVoice = vm::setVoice,
+                onEngine = vm::setEngine,
                 onSleep = vm::setSleepTimer,
                 onOpenTtsSettings = onOpenTtsSettings,
             )
@@ -595,6 +596,7 @@ private fun SettingsContent(
     onPitch: (Float) -> Unit,
     onFontSize: (Float) -> Unit,
     onVoice: (String?) -> Unit,
+    onEngine: (String?) -> Unit,
     onSleep: (Int) -> Unit,
     onOpenTtsSettings: () -> Unit,
 ) {
@@ -622,6 +624,20 @@ private fun SettingsContent(
             listOf(15, 30, 60).forEach { minutes ->
                 FilterChip(selected = false, onClick = { onSleep(minutes) }, label = { Text("${minutes}분") })
             }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        Text("음성 엔진", style = MaterialTheme.typography.titleSmall)
+        val defaultLabel = state.engines.firstOrNull { it.packageName == state.defaultEngine }?.label
+        VoiceRow(
+            if (defaultLabel != null) "휴대폰 기본 엔진 ($defaultLabel)" else "휴대폰 기본 엔진",
+            selected = prefs.enginePackage == null,
+        ) { onEngine(null) }
+        state.engines.forEach { engine ->
+            VoiceRow(engine.label, selected = prefs.enginePackage == engine.packageName) { onEngine(engine.packageName) }
+        }
+        if (state.ttsReady && state.engines.isEmpty()) {
+            Text("설치된 음성 엔진 목록을 가져오지 못했습니다.", style = MaterialTheme.typography.bodySmall)
         }
 
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
