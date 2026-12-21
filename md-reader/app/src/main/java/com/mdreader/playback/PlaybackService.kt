@@ -44,7 +44,7 @@ import java.util.Locale
  * Runs as a media-playback foreground service so reading continues with the screen off,
  * and exposes a media session for lock-screen, notification and headset controls.
  */
-class PlaybackService : Service(), TextToSpeech.OnInitListener {
+class PlaybackService : Service() {
 
     companion object {
         const val ACTION_PLAY = "com.mdreader.action.PLAY"
@@ -56,6 +56,7 @@ class PlaybackService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_SLEEP = "com.mdreader.action.SLEEP"
         const val ACTION_APPLY_SETTINGS = "com.mdreader.action.APPLY_SETTINGS"
         const val ACTION_WARM_UP = "com.mdreader.action.WARM_UP"
+        const val ACTION_SWITCH_ENGINE = "com.mdreader.action.SWITCH_ENGINE"
         const val EXTRA_INDEX = "index"
         const val EXTRA_MINUTES = "minutes"
         private const val EXTRA_FROM_NOTIFICATION = "from_notification"
@@ -76,6 +77,8 @@ class PlaybackService : Service(), TextToSpeech.OnInitListener {
     private var focusRequest: AudioFocusRequest? = null
 
     private var tts: TextToSpeech? = null
+    /** The engine [tts] was built for (null = the phone's default). */
+    private var ttsEnginePackage: String? = null
     private var ttsReady = false
     private var playWhenReady = false
     private var isForeground = false
@@ -115,7 +118,7 @@ class PlaybackService : Service(), TextToSpeech.OnInitListener {
             isActive = true
         }
 
-        tts = TextToSpeech(this, this)
+        createTts()
 
         scope.launch {
             PlaybackHub.state
@@ -125,9 +128,37 @@ class PlaybackService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    override fun onInit(status: Int) {
+    /** Builds the TextToSpeech for the engine picked in the app, or the phone's default engine. */
+    private fun createTts() {
+        val wanted = PlaybackHub.state.value.enginePackage
+        ttsEnginePackage = wanted
+        ttsReady = false
+        val listener = TextToSpeech.OnInitListener { status -> onTtsInit(status, wanted) }
+        tts = if (wanted != null) TextToSpeech(this, listener, wanted) else TextToSpeech(this, listener)
+    }
+
+    /** Throws away the current engine and starts the picked one, carrying on reading if it was. */
+    private fun switchEngine() {
+        if (PlaybackHub.state.value.enginePackage == ttsEnginePackage && tts != null) return
+        val wasPlaying = PlaybackHub.state.value.isPlaying
+        utteranceToken++
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
+        playWhenReady = playWhenReady || wasPlaying
+        PlaybackHub.update { it.copy(ttsReady = false, voices = emptyList()) }
+        createTts()
+    }
+
+    private fun onTtsInit(status: Int, forEngine: String?) {
+        // A late callback from an engine that was already replaced.
+        if (forEngine != ttsEnginePackage) return
         val engine = tts
-        Log.i(TAG, "TTS init status=$status engine=${engine?.defaultEngine}")
+        val installed = runCatching { engine?.engines }.getOrNull().orEmpty()
+            .map { EngineOption(it.name, it.label ?: it.name) }
+        val systemDefault = runCatching { engine?.defaultEngine }.getOrNull()
+        PlaybackHub.update { it.copy(engines = installed, defaultEngine = systemDefault) }
+        Log.i(TAG, "TTS init status=$status wanted=$forEngine default=$systemDefault engines=${installed.map { it.packageName }}")
         if (status != TextToSpeech.SUCCESS || engine == null) {
             PlaybackHub.update {
                 it.copy(ttsReady = false, ttsProblem = "음성 엔진을 시작할 수 없습니다. 기기 설정에서 TTS 엔진을 확인해 주세요.")
@@ -168,7 +199,7 @@ class PlaybackService : Service(), TextToSpeech.OnInitListener {
             null
         }
         val voices = runCatching { engine.voices }.getOrNull().orEmpty()
-            .filter { it.locale.language == Locale.KOREAN.language && it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true }
+            .filter { isKorean(it.locale) && it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true }
             .sortedBy { it.name }
             .map { voice ->
                 val suffix = if (voice.isNetworkConnectionRequired) " (온라인)" else ""
@@ -207,6 +238,7 @@ class PlaybackService : Service(), TextToSpeech.OnInitListener {
                 setSleepTimer(minutes)
             }
             ACTION_WARM_UP -> Unit
+            ACTION_SWITCH_ENGINE -> switchEngine()
         }
         // Nothing audible: keep the paused notification but stop being a foreground service.
         if (isForeground && !PlaybackHub.state.value.isPlaying && !playWhenReady) {
@@ -475,4 +507,9 @@ class PlaybackService : Service(), TextToSpeech.OnInitListener {
         if (state.segmentCount == 0) "" else "${state.index + 1} / ${state.segmentCount}"
 
     private data class NotificationModel(val title: String?, val index: Int, val count: Int, val playing: Boolean)
+
+    /** Samsung TTS reports its voices as "kor"/"KOR" (three-letter codes), Google as "ko". */
+    private fun isKorean(locale: Locale): Boolean =
+        locale.language == Locale.KOREAN.language ||
+            runCatching { locale.isO3Language }.getOrNull() == "kor"
 }

@@ -62,7 +62,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            store.prefs.collect { p -> PlaybackHub.setVoiceSettings(context, p.speed, p.pitch, p.voiceName) }
+            store.prefs.collect { p -> PlaybackHub.setVoiceSettings(context, p.speed, p.pitch, p.voiceName, p.enginePackage) }
         }
         viewModelScope.launch {
             PlaybackHub.state
@@ -340,6 +340,10 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setVoice(name: String?) {
         viewModelScope.launch { store.setVoice(name) }
+    }
+
+    fun setEngine(packageName: String?) {
+        viewModelScope.launch { store.setEngine(packageName) }
     }
 
     fun setFontSize(value: Float) {
